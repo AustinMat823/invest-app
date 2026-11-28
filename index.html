@@ -51,14 +51,16 @@
   .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
   .stat b { display: block; font-size: 20px; margin-top: 6px; }
 
-  /* Список бумаг */
-  .list { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 4px 14px; }
-  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 0; }
-  .row + .row { border-top: 1px solid var(--line); }
-  .row .ctrl { display: flex; gap: 6px; align-items: center; }
-  .row button { padding: 8px 10px; border-radius: 10px; font-size: 13px; }
-  input { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line);
-          border-radius: 10px; padding: 8px; width: 52px; }
+  /* Акции */
+  .stock { display: flex; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--line);
+           border-radius: 16px; padding: 12px; margin-bottom: 10px; }
+  .stock .ico { font-size: 28px; width: 48px; height: 48px; flex: none; display: grid; place-items: center;
+                background: var(--bg); border-radius: 12px; }
+  .stock .info { flex: 1; min-width: 0; }
+  .stock .rate { color: var(--green); font-weight: 600; font-size: 13px; }
+  .stock button { padding: 10px 12px; border-radius: 12px; font-size: 14px; white-space: nowrap; }
+  .stock button:disabled { opacity: .4; cursor: default; }
+  input { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px; }
 
   .placeholder { text-align: center; padding: 48px 16px; }
   .placeholder .big { font-size: 48px; color: var(--yellow); }
@@ -110,16 +112,16 @@
   </div>
 
   <div class="stats">
-    <div class="stat"><span class="muted">Доход за час</span><b id="inc-hour"></b></div>
-    <div class="stat"><span class="muted">Доход за сутки</span><b id="inc-day"></b></div>
+    <div class="stat"><span class="muted">Доход в час</span><b id="inc-hour" class="up"></b></div>
+    <div class="stat"><span class="muted">Доход в сутки</span><b id="inc-day" class="up"></b></div>
   </div>
 </section>
 
 <!-- Инвестировать -->
 <section id="tab-invest" hidden>
   <h2>Инвестировать</h2>
-  <p class="muted">Цены смоделированы и меняются каждые 3 секунды.</p>
-  <div class="list" id="market"></div>
+  <p class="muted">Покупайте акции — доход капает на основной счёт каждую секунду. Чем дороже акция, тем выше % в день.</p>
+  <div id="market"></div>
   <button class="btn-red" id="reset" style="width:100%;margin-top:16px">Сбросить счёт</button>
 </section>
 
@@ -154,28 +156,31 @@
 const START_CASH = 100000_00; // всё в копейках, чтобы не ловить ошибки округления
 const MAX_DEPOSIT = 10_000_000_00;
 const HOUR = 3600e3, DAY = 24 * HOUR;
+// Цена в копейках удваивается, % в день (в сотых долях процента) растёт на 0,5% — чем дороже, тем выгоднее.
 const ASSETS = [
-  { id: 'SBER', name: 'Сбербанк', price: 300_00 },
-  { id: 'GAZP', name: 'Газпром', price: 160_00 },
-  { id: 'YNDX', name: 'Яндекс', price: 4000_00 },
-  { id: 'LKOH', name: 'Лукойл', price: 7000_00 },
-  { id: 'OFZ',  name: 'ОФЗ (облигация)', price: 950_00 },
-];
+  ['🐱', 'КОТЭ', 'Котики Инкорпорейтед'],
+  ['🌯', 'ШАВА', 'Шаурма Холдинг'],
+  ['🛋️', 'ДИВН', 'Диванные эксперты'],
+  ['🐸', 'МЕМ',  'Мемный фонд'],
+  ['☕', 'КОФЕ', 'Кофе до пар'],
+  ['📚', 'СЕСС', 'Сессия без долгов'],
+  ['🥟', 'ПЕЛЬ', 'Пельмени Групп'],
+  ['🧦', 'НОСК', 'Потерянные носки'],
+  ['📶', 'ВАЙФ', 'Бесплатный Wi-Fi'],
+  ['🌕', 'ЛУНА', 'Участки на Луне'],
+].map(([icon, id, name], i) => ({ icon, id, name, price: 100_00 * 2 ** i, bp: 100 + 50 * i }));
 
 const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) { tg.ready(); tg.expand(); tg.setHeaderColor?.('#17153f'); tg.setBackgroundColor?.('#17153f'); }
 const userId = tg?.initDataUnsafe?.user?.id;
-const userKey = 'portfolio_' + (userId ?? 'guest');
+const userKey = 'plusio_v2_' + (userId ?? 'guest'); // v2: старые портфели с биржевыми ценами не подходят
 
 // shortcut: портфель в localStorage на устройстве; для синхронизации между устройствами — Telegram CloudStorage или сервер
-function fresh() {
-  return { cash: START_CASH, deposited: START_CASH, holdings: {}, history: [],
-           prices: Object.fromEntries(ASSETS.map(a => [a.id, a.price])) };
-}
+function fresh(now = Date.now()) { return { cash: START_CASH, frac: 0, holdings: {}, t: now }; }
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(userKey));
-    if (s && Number.isInteger(s.cash)) return { ...fresh(), ...s }; // старые сохранения без новых полей: внесено было 100 000 ₽
+    if (s && Number.isInteger(s.cash) && Number.isFinite(s.t)) return s;
   } catch {}
   return fresh();
 }
@@ -183,22 +188,26 @@ let state = load();
 // Если хранилище недоступно (приватный режим и т. п.), приложение работает без сохранения.
 const save = () => { try { localStorage.setItem(userKey, JSON.stringify(state)); } catch {} };
 
-const invested = s => ASSETS.reduce((t, a) => t + (s.holdings[a.id] || 0) * s.prices[a.id], 0);
-// Прибыль = всё, что есть, минус всё, что внесли; пополнения и выводы доходом не считаются.
-const profit = s => s.cash + invested(s) - s.deposited;
+const invested = s => ASSETS.reduce((t, a) => t + (s.holdings[a.id] || 0) * a.price, 0);
+const perDay = a => a.price * a.bp / 10000; // доход одной акции в день, копейки
+const dailyIncome = s => ASSETS.reduce((t, a) => t + (s.holdings[a.id] || 0) * perDay(a), 0);
+
+// Начисляет доход за время с прошлого начисления (в т. ч. пока приложение было закрыто).
+// Дробные копейки копятся в frac, чтобы ничего не терялось.
+function accrue(s, now = Date.now()) {
+  const dt = Math.max(0, now - s.t); // часы на телефоне могли уйти назад
+  const earned = s.frac + dailyIncome(s) * dt / DAY;
+  const whole = Math.floor(earned);
+  s.cash += whole; s.frac = earned - whole; s.t = now;
+}
 
 // Возвращает текст ошибки или null; при успехе меняет s.
-function trade(s, id, qty, side) {
-  if (!Number.isInteger(qty) || qty <= 0) return 'Количество — целое число больше нуля';
-  const cost = s.prices[id] * qty;
-  const have = s.holdings[id] || 0;
-  if (side === 'buy') {
-    if (cost > s.cash) return 'Недостаточно денег';
-    s.cash -= cost; s.holdings[id] = have + qty;
-  } else {
-    if (qty > have) return 'Нет столько бумаг';
-    s.cash += cost; s.holdings[id] = have - qty;
-  }
+function buy(s, id) {
+  const a = ASSETS.find(x => x.id === id);
+  if (!a) return 'Нет такой акции';
+  accrue(s); // сначала начислить по старому портфелю
+  if (a.price > s.cash) return 'Недостаточно денег на счёте';
+  s.cash -= a.price; s.holdings[id] = (s.holdings[id] || 0) + 1;
   return null;
 }
 
@@ -206,72 +215,45 @@ function move(s, kopecks, kind) {
   if (!Number.isInteger(kopecks) || kopecks <= 0) return 'Введите сумму больше нуля';
   if (kind === 'deposit') {
     if (kopecks > MAX_DEPOSIT) return 'Не больше 10 000 000 ₽ за раз';
-    s.cash += kopecks; s.deposited += kopecks;
+    s.cash += kopecks;
   } else {
     if (kopecks > s.cash) return 'На счёте столько нет';
-    s.cash -= kopecks; s.deposited -= kopecks;
+    s.cash -= kopecks;
   }
   return null;
 }
 
-// Доход за период = прибыль сейчас минус прибыль в самой ранней точке за этот период.
-function income(s, period, now = Date.now()) {
-  const base = s.history.find(([t]) => t >= now - period);
-  return base ? profit(s) - base[1] : 0;
-}
-function record(s, now = Date.now()) {
-  const last = s.history[s.history.length - 1];
-  if (!last || now - last[0] >= 60e3) s.history.push([now, profit(s)]);
-  s.history = s.history.filter(([t]) => t >= now - DAY);
-}
-
-// Случайное блуждание цены: ±2% за шаг, не ниже 1 рубля.
-function tick() {
-  for (const a of ASSETS) {
-    const p = state.prices[a.id];
-    state.prices[a.id] = Math.max(100, Math.round(p * (1 + (Math.random() - 0.5) * 0.04)));
-  }
-  record(state); save(); render();
-}
-
 const rub = k => (k / 100).toLocaleString('ru-RU', { style: 'currency', currency: 'RUB' });
-const signed = k => (k > 0 ? '+' : '') + rub(k);
-const prev = {};
-
-function setIncome(id, k) {
-  const el = document.getElementById(id);
-  el.textContent = signed(k);
-  el.className = k < 0 ? 'down' : 'up';
-}
+const pct = bp => (bp / 100).toLocaleString('ru-RU') + '%';
 
 function render() {
   document.getElementById('balance').textContent = rub(state.cash);
   document.getElementById('invested').textContent = rub(invested(state));
-  setIncome('inc-hour', income(state, HOUR));
-  setIncome('inc-day', income(state, DAY));
+  const day = dailyIncome(state);
+  document.getElementById('inc-hour').textContent = '+' + rub(day / 24);
+  document.getElementById('inc-day').textContent = '+' + rub(day);
 
   const market = document.getElementById('market');
   if (!market.children.length) {
     market.innerHTML = ASSETS.map(a => `
-      <div class="row">
-        <div><b>${a.id}</b> <span class="muted">${a.name}</span><br>
-          <span id="p-${a.id}"></span> · <span class="muted">у вас: <span id="h-${a.id}"></span></span></div>
-        <div class="ctrl"><input id="q-${a.id}" type="number" min="1" value="1" aria-label="Количество ${a.id}">
-          <button class="btn-yellow" data-id="${a.id}" data-side="buy">Купить</button>
-          <button class="btn-ghost" data-id="${a.id}" data-side="sell">Продать</button></div>
+      <div class="stock">
+        <div class="ico" aria-hidden="true">${a.icon}</div>
+        <div class="info">
+          <b>${a.id}</b> <span class="muted">${a.name}</span><br>
+          <span class="rate">${pct(a.bp)} в день · +${rub(perDay(a))}</span><br>
+          <span class="muted">у вас: <span id="h-${a.id}"></span></span>
+        </div>
+        <button class="btn-yellow" data-id="${a.id}">${rub(a.price)}</button>
       </div>`).join('');
   }
   for (const a of ASSETS) {
-    const p = state.prices[a.id], el = document.getElementById('p-' + a.id);
-    el.textContent = rub(p);
-    el.className = prev[a.id] && p < prev[a.id] ? 'down' : 'up';
-    prev[a.id] = p;
     document.getElementById('h-' + a.id).textContent = state.holdings[a.id] || 0;
+    market.querySelector(`[data-id="${a.id}"]`).disabled = a.price > state.cash;
   }
 }
 
 function notify(msg) { tg?.showAlert ? tg.showAlert(msg) : alert(msg); }
-function ok() { tg?.HapticFeedback?.notificationOccurred('success'); record(state); save(); render(); }
+function ok() { tg?.HapticFeedback?.notificationOccurred('success'); save(); render(); }
 
 // Вкладки
 document.querySelector('nav').addEventListener('click', e => {
@@ -287,8 +269,7 @@ document.querySelector('nav').addEventListener('click', e => {
 // Сделки
 document.getElementById('market').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  const id = b.dataset.id, qty = Number(document.getElementById('q-' + id).value);
-  const err = trade(state, id, qty, b.dataset.side);
+  const err = buy(state, b.dataset.id);
   err ? notify(err) : ok();
 });
 
@@ -303,6 +284,7 @@ for (const b of document.querySelectorAll('[data-sheet]')) b.onclick = () => {
 document.getElementById('sheet-cancel').onclick = () => { sheet.hidden = true; };
 document.getElementById('sheet-form').onsubmit = e => {
   e.preventDefault();
+  accrue(state);
   const err = move(state, Math.round(Number(amount.value) * 100), sheetKind);
   if (err) return notify(err);
   sheet.hidden = true; ok();
@@ -313,8 +295,9 @@ document.getElementById('reset').onclick = () => {
 };
 
 document.getElementById('cardnum').textContent = '•••• ' + String(userId ?? 0).slice(-4).padStart(4, '0');
-record(state); save(); render();
-setInterval(tick, 3000);
+const tick = () => { accrue(state); save(); render(); };
+tick();
+setInterval(tick, 1000);
 </script>
 </body>
 </html>
