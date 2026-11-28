@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Инвест-тренажёр</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  body { margin: 0; padding: 16px; font-family: system-ui, sans-serif;
+         background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #111); }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .muted { color: var(--tg-theme-hint-color, #888); font-size: 13px; }
+  .card { background: var(--tg-theme-secondary-bg-color, #f2f2f5); border-radius: 12px; padding: 12px; margin: 12px 0; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; }
+  .row + .row { border-top: 1px solid rgba(128,128,128,.2); }
+  .up { color: #1a9e4b; } .down { color: #d93b3b; }
+  button { border: 0; border-radius: 8px; padding: 8px 12px; font-size: 14px; cursor: pointer;
+           background: var(--tg-theme-button-color, #2481cc); color: var(--tg-theme-button-text-color, #fff); }
+  button.sell { background: #d93b3b; }
+  input { width: 56px; padding: 6px; border-radius: 6px; border: 1px solid #ccc; font-size: 14px; }
+  .big { font-size: 24px; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Инвест-тренажёр</h1>
+<div class="muted">Виртуальные деньги и смоделированные цены — не реальные торги.</div>
+
+<div class="card">
+  <div class="muted">Стоимость портфеля</div>
+  <div class="big" id="total"></div>
+  <div class="muted">Свободные деньги: <span id="cash"></span></div>
+</div>
+
+<div class="card" id="market"></div>
+<button id="reset" class="sell" style="width:100%">Сбросить счёт</button>
+
+<script>
+const START_CASH = 100000_00; // в копейках, чтобы не ловить ошибки округления
+const ASSETS = [
+  { id: 'SBER', name: 'Сбербанк', price: 300_00 },
+  { id: 'GAZP', name: 'Газпром', price: 160_00 },
+  { id: 'YNDX', name: 'Яндекс', price: 4000_00 },
+  { id: 'LKOH', name: 'Лукойл', price: 7000_00 },
+  { id: 'OFZ',  name: 'ОФЗ (облигация)', price: 950_00 },
+];
+
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+const userKey = 'portfolio_' + (tg?.initDataUnsafe?.user?.id ?? 'guest');
+
+// shortcut: портфель в localStorage на устройстве; для синхронизации между устройствами — Telegram CloudStorage или сервер
+function load() {
+  try { const s = JSON.parse(localStorage.getItem(userKey)); if (s && Number.isInteger(s.cash)) return s; } catch {}
+  return { cash: START_CASH, holdings: {}, prices: Object.fromEntries(ASSETS.map(a => [a.id, a.price])) };
+}
+let state = load();
+const save = () => localStorage.setItem(userKey, JSON.stringify(state));
+
+// Возвращает текст ошибки или null; при успехе меняет state.
+function trade(s, id, qty, side) {
+  if (!Number.isInteger(qty) || qty <= 0) return 'Количество — целое число больше нуля';
+  const cost = s.prices[id] * qty;
+  const have = s.holdings[id] || 0;
+  if (side === 'buy') {
+    if (cost > s.cash) return 'Недостаточно денег';
+    s.cash -= cost; s.holdings[id] = have + qty;
+  } else {
+    if (qty > have) return 'Нет столько бумаг';
+    s.cash += cost; s.holdings[id] = have - qty;
+  }
+  return null;
+}
+
+// Случайное блуждание цены: ±2% за шаг, не ниже 1 рубля.
+function tick() {
+  for (const a of ASSETS) {
+    const p = state.prices[a.id];
+    state.prices[a.id] = Math.max(100, Math.round(p * (1 + (Math.random() - 0.5) * 0.04)));
+  }
+  save(); render();
+}
+
+const rub = k => (k / 100).toLocaleString('ru-RU', { style: 'currency', currency: 'RUB' });
+const prev = {};
+
+function render() {
+  const total = state.cash + ASSETS.reduce((t, a) => t + (state.holdings[a.id] || 0) * state.prices[a.id], 0);
+  document.getElementById('total').textContent = rub(total);
+  document.getElementById('total').className = 'big ' + (total >= START_CASH ? 'up' : 'down');
+  document.getElementById('cash').textContent = rub(state.cash);
+
+  const market = document.getElementById('market');
+  if (!market.children.length) {
+    market.innerHTML = ASSETS.map(a => `
+      <div class="row">
+        <div><b>${a.id}</b> <span class="muted">${a.name}</span><br>
+          <span id="p-${a.id}"></span> · <span class="muted">в портфеле: <span id="h-${a.id}"></span></span></div>
+        <div><input id="q-${a.id}" type="number" min="1" value="1" aria-label="Количество ${a.id}">
+          <button data-id="${a.id}" data-side="buy">Купить</button>
+          <button data-id="${a.id}" data-side="sell" class="sell">Продать</button></div>
+      </div>`).join('');
+  }
+  for (const a of ASSETS) {
+    const p = state.prices[a.id], el = document.getElementById('p-' + a.id);
+    el.textContent = rub(p);
+    el.className = prev[a.id] && p < prev[a.id] ? 'down' : 'up';
+    prev[a.id] = p;
+    document.getElementById('h-' + a.id).textContent = state.holdings[a.id] || 0;
+  }
+}
+
+function notify(msg) { tg?.showAlert ? tg.showAlert(msg) : alert(msg); }
+
+document.getElementById('market').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const id = b.dataset.id, qty = Number(document.getElementById('q-' + id).value);
+  const err = trade(state, id, qty, b.dataset.side);
+  if (err) return notify(err);
+  tg?.HapticFeedback?.notificationOccurred('success');
+  save(); render();
+});
+
+document.getElementById('reset').onclick = () => {
+  localStorage.removeItem(userKey); state = load(); save(); render();
+};
+
+render();
+setInterval(tick, 3000);
+</script>
+</body>
+</html>
