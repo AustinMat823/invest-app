@@ -2,40 +2,158 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Инвест-тренажёр</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Plusio</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-  body { margin: 0; padding: 16px; font-family: system-ui, sans-serif;
-         background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #111); }
-  h1 { font-size: 20px; margin: 0 0 4px; }
-  .muted { color: var(--tg-theme-hint-color, #888); font-size: 13px; }
-  .card { background: var(--tg-theme-secondary-bg-color, #f2f2f5); border-radius: 12px; padding: 12px; margin: 12px 0; }
-  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; }
-  .row + .row { border-top: 1px solid rgba(128,128,128,.2); }
-  .up { color: #1a9e4b; } .down { color: #d93b3b; }
-  button { border: 0; border-radius: 8px; padding: 8px 12px; font-size: 14px; cursor: pointer;
-           background: var(--tg-theme-button-color, #2481cc); color: var(--tg-theme-button-text-color, #fff); }
-  button.sell { background: #d93b3b; }
-  input { width: 56px; padding: 6px; border-radius: 6px; border: 1px solid #ccc; font-size: 14px; }
-  .big { font-size: 24px; font-weight: 600; }
+  :root {
+    --bg: #17153f; --surface: #221f55; --line: #36317a;
+    --yellow: #fdc65a; --purple: #8b7cff; --green: #3ddc97; --red: #ff6b7a;
+    --text: #ffffff; --muted: #a7a3d6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px 16px 96px; font-family: system-ui, -apple-system, sans-serif;
+         background: var(--bg); color: var(--text); }
+  h2 { font-size: 20px; margin: 4px 0 12px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .up { color: var(--green); } .down { color: var(--red); }
+
+  /* Шапка */
+  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; font-weight: 700; font-size: 20px; }
+  .demo { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--yellow);
+          border: 1px solid var(--yellow); border-radius: 999px; padding: 2px 8px; }
+
+  /* Карта */
+  .card { position: relative; overflow: hidden; border-radius: 20px; padding: 20px; aspect-ratio: 1.586;
+          background: radial-gradient(circle at 85% 15%, #4a3fb0 0, transparent 45%),
+                      linear-gradient(135deg, #2b2670 0%, #1c1950 60%, #15123a 100%);
+          border: 1px solid var(--line); box-shadow: 0 12px 30px rgba(0,0,0,.35);
+          display: flex; flex-direction: column; }
+  .card::before, .card::after { content: ""; position: absolute; border-radius: 50%; border: 2px solid rgba(139,124,255,.25); }
+  .card::before { width: 260px; height: 260px; right: -80px; top: -90px; }
+  .card::after  { width: 180px; height: 180px; right: -40px; top: -50px; }
+  .card-top { display: flex; justify-content: space-between; align-items: center; position: relative; }
+  .chip { width: 40px; height: 30px; border-radius: 6px; background: linear-gradient(135deg, #ffe39a, var(--yellow)); }
+  .card-label { margin-top: auto; position: relative; }
+  .balance { font-size: 30px; font-weight: 700; letter-spacing: .5px; }
+  .card-bottom { display: flex; justify-content: space-between; margin-top: 8px; position: relative;
+                 font-family: ui-monospace, monospace; color: var(--muted); font-size: 14px; letter-spacing: 2px; }
+
+  /* Кнопки */
+  button { font: inherit; border: 0; cursor: pointer; border-radius: 14px; padding: 14px; font-weight: 600; }
+  .btn-yellow { background: var(--yellow); color: var(--bg); }
+  .btn-ghost { background: var(--surface); color: var(--text); border: 1px solid var(--line); }
+  .btn-red { background: transparent; color: var(--red); border: 1px solid var(--red); }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0; }
+
+  /* Доход */
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
+  .stat b { display: block; font-size: 20px; margin-top: 6px; }
+
+  /* Список бумаг */
+  .list { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 4px 14px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 0; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .row .ctrl { display: flex; gap: 6px; align-items: center; }
+  .row button { padding: 8px 10px; border-radius: 10px; font-size: 13px; }
+  input { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+          border-radius: 10px; padding: 8px; width: 52px; }
+
+  .placeholder { text-align: center; padding: 48px 16px; }
+  .placeholder .big { font-size: 48px; color: var(--yellow); }
+
+  /* Нижние вкладки */
+  nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--surface);
+        border-top: 1px solid var(--line); padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); }
+  nav button { flex: 1; background: none; color: var(--muted); padding: 6px; font-size: 12px; font-weight: 500;
+               display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  nav button[aria-selected="true"] { color: var(--yellow); }
+  nav svg { width: 24px; height: 24px; }
+  [hidden] { display: none !important; }
+
+  /* Окно пополнения/вывода */
+  .sheet-bg { position: fixed; inset: 0; background: rgba(8,7,30,.7); display: flex; align-items: flex-end; }
+  .sheet { width: 100%; background: var(--surface); border-radius: 20px 20px 0 0; padding: 20px;
+           border-top: 1px solid var(--line); }
+  .sheet input { width: 100%; font-size: 22px; padding: 12px; margin: 12px 0 16px; }
 </style>
 </head>
 <body>
-<h1>Инвест-тренажёр</h1>
-<div class="muted">Виртуальные деньги и смоделированные цены — не реальные торги.</div>
 
-<div class="card">
-  <div class="muted">Стоимость портфеля</div>
-  <div class="big" id="total"></div>
-  <div class="muted">Свободные деньги: <span id="cash"></span></div>
+<div class="brand">
+  <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+    <rect width="32" height="32" rx="8" fill="#221f55"/>
+    <path d="M16 7v18M7 16h18" stroke="#fdc65a" stroke-width="6" stroke-linecap="round"/>
+  </svg>
+  Plusio
+  <span class="demo" title="Виртуальные деньги, смоделированные цены">ДЕМО</span>
 </div>
 
-<div class="card" id="market"></div>
-<button id="reset" class="sell" style="width:100%">Сбросить счёт</button>
+<!-- Кошелёк -->
+<section id="tab-wallet">
+  <div class="card">
+    <div class="card-top">
+      <div class="chip" aria-hidden="true"></div>
+      <span class="muted">Основной счёт</span>
+    </div>
+    <div class="card-label">
+      <div class="balance" id="balance"></div>
+      <div class="muted">в инвестициях: <span id="invested"></span></div>
+    </div>
+    <div class="card-bottom"><span id="cardnum"></span><span>PLUSIO</span></div>
+  </div>
+
+  <div class="actions">
+    <button class="btn-yellow" data-sheet="deposit">Пополнить</button>
+    <button class="btn-ghost" data-sheet="withdraw">Вывести</button>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><span class="muted">Доход за час</span><b id="inc-hour"></b></div>
+    <div class="stat"><span class="muted">Доход за сутки</span><b id="inc-day"></b></div>
+  </div>
+</section>
+
+<!-- Инвестировать -->
+<section id="tab-invest" hidden>
+  <h2>Инвестировать</h2>
+  <p class="muted">Цены смоделированы и меняются каждые 3 секунды.</p>
+  <div class="list" id="market"></div>
+  <button class="btn-red" id="reset" style="width:100%;margin-top:16px">Сбросить счёт</button>
+</section>
+
+<!-- Рефералы -->
+<section id="tab-ref" hidden>
+  <h2>Реферальная программа</h2>
+  <div class="placeholder"><div class="big">+</div><p class="muted">Раздел в разработке</p></div>
+</section>
+
+<nav role="tablist">
+  <button role="tab" data-tab="wallet" aria-selected="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M16 12.5h2M3 10h18"/></svg>Кошелёк</button>
+  <button role="tab" data-tab="invest" aria-selected="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 18l6-6 4 4 6-8"/><path d="M15 8h5v5"/></svg>Инвестировать</button>
+  <button role="tab" data-tab="ref" aria-selected="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M17 8v6M14 11h6"/></svg>Рефералы</button>
+</nav>
+
+<div class="sheet-bg" id="sheet" hidden>
+  <form class="sheet" id="sheet-form">
+    <h2 id="sheet-title"></h2>
+    <span class="muted">Сумма, ₽ (виртуальные деньги)</span>
+    <input id="sheet-amount" type="number" inputmode="decimal" min="1" step="0.01" required aria-label="Сумма в рублях">
+    <div class="actions" style="margin:0">
+      <button type="button" class="btn-ghost" id="sheet-cancel">Отмена</button>
+      <button type="submit" class="btn-yellow">Подтвердить</button>
+    </div>
+  </form>
+</div>
 
 <script>
-const START_CASH = 100000_00; // в копейках, чтобы не ловить ошибки округления
+const START_CASH = 100000_00; // всё в копейках, чтобы не ловить ошибки округления
+const MAX_DEPOSIT = 10_000_000_00;
+const HOUR = 3600e3, DAY = 24 * HOUR;
 const ASSETS = [
   { id: 'SBER', name: 'Сбербанк', price: 300_00 },
   { id: 'GAZP', name: 'Газпром', price: 160_00 },
@@ -45,18 +163,31 @@ const ASSETS = [
 ];
 
 const tg = window.Telegram && window.Telegram.WebApp;
-if (tg) { tg.ready(); tg.expand(); }
-const userKey = 'portfolio_' + (tg?.initDataUnsafe?.user?.id ?? 'guest');
+if (tg) { tg.ready(); tg.expand(); tg.setHeaderColor?.('#17153f'); tg.setBackgroundColor?.('#17153f'); }
+const userId = tg?.initDataUnsafe?.user?.id;
+const userKey = 'portfolio_' + (userId ?? 'guest');
 
 // shortcut: портфель в localStorage на устройстве; для синхронизации между устройствами — Telegram CloudStorage или сервер
+function fresh() {
+  return { cash: START_CASH, deposited: START_CASH, holdings: {}, history: [],
+           prices: Object.fromEntries(ASSETS.map(a => [a.id, a.price])) };
+}
 function load() {
-  try { const s = JSON.parse(localStorage.getItem(userKey)); if (s && Number.isInteger(s.cash)) return s; } catch {}
-  return { cash: START_CASH, holdings: {}, prices: Object.fromEntries(ASSETS.map(a => [a.id, a.price])) };
+  try {
+    const s = JSON.parse(localStorage.getItem(userKey));
+    if (s && Number.isInteger(s.cash)) return { ...fresh(), ...s }; // старые сохранения без новых полей: внесено было 100 000 ₽
+  } catch {}
+  return fresh();
 }
 let state = load();
-const save = () => localStorage.setItem(userKey, JSON.stringify(state));
+// Если хранилище недоступно (приватный режим и т. п.), приложение работает без сохранения.
+const save = () => { try { localStorage.setItem(userKey, JSON.stringify(state)); } catch {} };
 
-// Возвращает текст ошибки или null; при успехе меняет state.
+const invested = s => ASSETS.reduce((t, a) => t + (s.holdings[a.id] || 0) * s.prices[a.id], 0);
+// Прибыль = всё, что есть, минус всё, что внесли; пополнения и выводы доходом не считаются.
+const profit = s => s.cash + invested(s) - s.deposited;
+
+// Возвращает текст ошибки или null; при успехе меняет s.
 function trade(s, id, qty, side) {
   if (!Number.isInteger(qty) || qty <= 0) return 'Количество — целое число больше нуля';
   const cost = s.prices[id] * qty;
@@ -71,33 +202,63 @@ function trade(s, id, qty, side) {
   return null;
 }
 
+function move(s, kopecks, kind) {
+  if (!Number.isInteger(kopecks) || kopecks <= 0) return 'Введите сумму больше нуля';
+  if (kind === 'deposit') {
+    if (kopecks > MAX_DEPOSIT) return 'Не больше 10 000 000 ₽ за раз';
+    s.cash += kopecks; s.deposited += kopecks;
+  } else {
+    if (kopecks > s.cash) return 'На счёте столько нет';
+    s.cash -= kopecks; s.deposited -= kopecks;
+  }
+  return null;
+}
+
+// Доход за период = прибыль сейчас минус прибыль в самой ранней точке за этот период.
+function income(s, period, now = Date.now()) {
+  const base = s.history.find(([t]) => t >= now - period);
+  return base ? profit(s) - base[1] : 0;
+}
+function record(s, now = Date.now()) {
+  const last = s.history[s.history.length - 1];
+  if (!last || now - last[0] >= 60e3) s.history.push([now, profit(s)]);
+  s.history = s.history.filter(([t]) => t >= now - DAY);
+}
+
 // Случайное блуждание цены: ±2% за шаг, не ниже 1 рубля.
 function tick() {
   for (const a of ASSETS) {
     const p = state.prices[a.id];
     state.prices[a.id] = Math.max(100, Math.round(p * (1 + (Math.random() - 0.5) * 0.04)));
   }
-  save(); render();
+  record(state); save(); render();
 }
 
 const rub = k => (k / 100).toLocaleString('ru-RU', { style: 'currency', currency: 'RUB' });
+const signed = k => (k > 0 ? '+' : '') + rub(k);
 const prev = {};
 
+function setIncome(id, k) {
+  const el = document.getElementById(id);
+  el.textContent = signed(k);
+  el.className = k < 0 ? 'down' : 'up';
+}
+
 function render() {
-  const total = state.cash + ASSETS.reduce((t, a) => t + (state.holdings[a.id] || 0) * state.prices[a.id], 0);
-  document.getElementById('total').textContent = rub(total);
-  document.getElementById('total').className = 'big ' + (total >= START_CASH ? 'up' : 'down');
-  document.getElementById('cash').textContent = rub(state.cash);
+  document.getElementById('balance').textContent = rub(state.cash);
+  document.getElementById('invested').textContent = rub(invested(state));
+  setIncome('inc-hour', income(state, HOUR));
+  setIncome('inc-day', income(state, DAY));
 
   const market = document.getElementById('market');
   if (!market.children.length) {
     market.innerHTML = ASSETS.map(a => `
       <div class="row">
         <div><b>${a.id}</b> <span class="muted">${a.name}</span><br>
-          <span id="p-${a.id}"></span> · <span class="muted">в портфеле: <span id="h-${a.id}"></span></span></div>
-        <div><input id="q-${a.id}" type="number" min="1" value="1" aria-label="Количество ${a.id}">
-          <button data-id="${a.id}" data-side="buy">Купить</button>
-          <button data-id="${a.id}" data-side="sell" class="sell">Продать</button></div>
+          <span id="p-${a.id}"></span> · <span class="muted">у вас: <span id="h-${a.id}"></span></span></div>
+        <div class="ctrl"><input id="q-${a.id}" type="number" min="1" value="1" aria-label="Количество ${a.id}">
+          <button class="btn-yellow" data-id="${a.id}" data-side="buy">Купить</button>
+          <button class="btn-ghost" data-id="${a.id}" data-side="sell">Продать</button></div>
       </div>`).join('');
   }
   for (const a of ASSETS) {
@@ -110,21 +271,49 @@ function render() {
 }
 
 function notify(msg) { tg?.showAlert ? tg.showAlert(msg) : alert(msg); }
+function ok() { tg?.HapticFeedback?.notificationOccurred('success'); record(state); save(); render(); }
 
+// Вкладки
+document.querySelector('nav').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  for (const t of document.querySelectorAll('nav button')) {
+    const on = t === b;
+    t.setAttribute('aria-selected', on);
+    document.getElementById('tab-' + t.dataset.tab).hidden = !on;
+  }
+  tg?.HapticFeedback?.selectionChanged();
+});
+
+// Сделки
 document.getElementById('market').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const id = b.dataset.id, qty = Number(document.getElementById('q-' + id).value);
   const err = trade(state, id, qty, b.dataset.side);
-  if (err) return notify(err);
-  tg?.HapticFeedback?.notificationOccurred('success');
-  save(); render();
+  err ? notify(err) : ok();
 });
 
-document.getElementById('reset').onclick = () => {
-  localStorage.removeItem(userKey); state = load(); save(); render();
+// Пополнить / вывести
+const sheet = document.getElementById('sheet'), amount = document.getElementById('sheet-amount');
+let sheetKind = null;
+for (const b of document.querySelectorAll('[data-sheet]')) b.onclick = () => {
+  sheetKind = b.dataset.sheet;
+  document.getElementById('sheet-title').textContent = sheetKind === 'deposit' ? 'Пополнить счёт' : 'Вывести со счёта';
+  amount.value = ''; sheet.hidden = false; amount.focus();
+};
+document.getElementById('sheet-cancel').onclick = () => { sheet.hidden = true; };
+document.getElementById('sheet-form').onsubmit = e => {
+  e.preventDefault();
+  const err = move(state, Math.round(Number(amount.value) * 100), sheetKind);
+  if (err) return notify(err);
+  sheet.hidden = true; ok();
 };
 
-render();
+document.getElementById('reset').onclick = () => {
+  state = fresh(); ok();
+};
+
+document.getElementById('cardnum').textContent = '•••• ' + String(userId ?? 0).slice(-4).padStart(4, '0');
+record(state); save(); render();
 setInterval(tick, 3000);
 </script>
 </body>
