@@ -62,8 +62,11 @@
   .stock button:disabled { opacity: .4; cursor: default; }
   input { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px; }
 
-  .placeholder { text-align: center; padding: 48px 16px; }
-  .placeholder .big { font-size: 48px; color: var(--yellow); }
+  .ref-hero { border-radius: 20px; padding: 20px; text-align: center; color: var(--bg); font-weight: 600;
+              background: linear-gradient(135deg, #ffe39a, var(--yellow)); }
+  .ref-hero .big { font-size: 34px; font-weight: 800; }
+  .ref-link { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px;
+              margin-top: 6px; font-family: ui-monospace, monospace; font-size: 13px; word-break: break-all; }
 
   /* Нижние вкладки */
   nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--surface);
@@ -128,7 +131,31 @@
 <!-- Рефералы -->
 <section id="tab-ref" hidden>
   <h2>Реферальная программа</h2>
-  <div class="placeholder"><div class="big">+</div><p class="muted">Раздел в разработке</p></div>
+  <div class="ref-hero">
+    <div class="big">+1 000 ₽</div>
+    <div>за каждого друга, который откроет бота по вашей ссылке</div>
+  </div>
+
+  <div class="stats" style="margin:16px 0">
+    <div class="stat"><span class="muted">Приглашено друзей</span><b id="ref-count"></b></div>
+    <div class="stat"><span class="muted">Получено бонусов</span><b id="ref-earned" class="up"></b></div>
+  </div>
+
+  <span class="muted">Ваша ссылка</span>
+  <div class="ref-link" id="ref-link"></div>
+  <div class="actions">
+    <button class="btn-yellow" id="ref-share">Пригласить</button>
+    <button class="btn-ghost" id="ref-copy">Копировать</button>
+  </div>
+
+  <div class="stat">
+    <b style="margin:0 0 8px">Как это работает</b>
+    <ol class="muted" style="margin:0;padding-left:20px;line-height:1.6">
+      <li>Отправьте ссылку другу.</li>
+      <li>Друг впервые запускает бота по ней.</li>
+      <li>Бот присылает вам уведомление, а бонус зачисляется на основной счёт при следующем открытии приложения.</li>
+    </ol>
+  </div>
 </section>
 
 <nav role="tablist">
@@ -173,14 +200,19 @@ const ASSETS = [
 const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) { tg.ready(); tg.expand(); tg.setHeaderColor?.('#17153f'); tg.setBackgroundColor?.('#17153f'); }
 const userId = tg?.initDataUnsafe?.user?.id;
+const BOT = 'PlusioGameBot', REF_BONUS = 1000_00;
+const inviteLink = `https://t.me/${BOT}?start=ref_${userId ?? 0}`;
+// Число друзей бот подставляет в адрес приложения (?refs=N).
+const refsFromBot = (n => Number.isInteger(n) && n >= 0 && n <= 100000 ? n : null)(
+  Number(new URLSearchParams(location.search).get('refs') ?? NaN));
 const userKey = 'plusio_v2_' + (userId ?? 'guest'); // v2: старые портфели с биржевыми ценами не подходят
 
 // shortcut: портфель в localStorage на устройстве; для синхронизации между устройствами — Telegram CloudStorage или сервер
-function fresh(now = Date.now()) { return { cash: START_CASH, frac: 0, holdings: {}, t: now }; }
+function fresh(now = Date.now()) { return { cash: START_CASH, frac: 0, holdings: {}, t: now, refsPaid: 0 }; }
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(userKey));
-    if (s && Number.isInteger(s.cash) && Number.isFinite(s.t)) return s;
+    if (s && Number.isInteger(s.cash) && Number.isFinite(s.t)) return { refsPaid: 0, ...s };
   } catch {}
   return fresh();
 }
@@ -232,6 +264,8 @@ function render() {
   const day = dailyIncome(state);
   document.getElementById('inc-hour').textContent = '+' + rub(day / 24);
   document.getElementById('inc-day').textContent = '+' + rub(day);
+  document.getElementById('ref-count').textContent = state.refsPaid;
+  document.getElementById('ref-earned').textContent = '+' + rub(state.refsPaid * REF_BONUS);
 
   const market = document.getElementById('market');
   if (!market.children.length) {
@@ -291,7 +325,28 @@ document.getElementById('sheet-form').onsubmit = e => {
 };
 
 document.getElementById('reset').onclick = () => {
-  state = fresh(); ok();
+  state = { ...fresh(), refsPaid: state.refsPaid }; ok(); // бонусы за друзей не начислять повторно
+};
+
+// Зачислить бонус за новых друзей (только разницу с уже зачисленным).
+function payRefs(s, refs) {
+  if (refs === null || refs <= s.refsPaid) return 0;
+  const n = refs - s.refsPaid;
+  s.cash += n * REF_BONUS; s.refsPaid = refs;
+  return n;
+}
+const newFriends = payRefs(state, refsFromBot);
+if (newFriends) notify(`🎉 Новых друзей: ${newFriends}. На счёт зачислено ${rub(newFriends * REF_BONUS)}`);
+
+document.getElementById('ref-link').textContent = inviteLink;
+document.getElementById('ref-copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(inviteLink); notify('Ссылка скопирована'); }
+  catch { notify('Не удалось скопировать — выделите ссылку вручную'); }
+};
+document.getElementById('ref-share').onclick = () => {
+  const url = 'https://t.me/share/url?url=' + encodeURIComponent(inviteLink) +
+              '&text=' + encodeURIComponent('Инвестируй в котиков и шаурму в Plusio 😺🌯');
+  tg?.openTelegramLink ? tg.openTelegramLink(url) : window.open(url, '_blank');
 };
 
 document.getElementById('cardnum').textContent = '•••• ' + String(userId ?? 0).slice(-4).padStart(4, '0');
